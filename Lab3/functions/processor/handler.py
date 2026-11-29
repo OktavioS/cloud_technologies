@@ -19,7 +19,9 @@ LOG_EACH = os.getenv("LOG_EACH", "true") == "true"
 RETRY_DELAY_SECONDS = int(os.getenv("RETRY_DELAY_SECONDS", "0"))
 RAW_TABLE = os.getenv("RAW_TABLE", "")
 RAW_TTL_SECONDS = int(os.getenv("RAW_TTL_DAYS", "30")) * 86400
+BUCKET = os.getenv("BUCKET", "")
 sqs = boto3.client("sqs")
+s3 = boto3.client("s3")
 raw_table = boto3.resource("dynamodb").Table(RAW_TABLE) if RAW_TABLE else None
 COLUMNS = (
     "sensor_id", "sensor_type", "value", "unit", "lat", "lon", "measured_at", "status",
@@ -111,6 +113,17 @@ def store_raw(rows):
         return dict(zip((r["message_id"] for r in rows), pool.map(put_raw, rows)))
 
 
+def object_size(key):
+    if not BUCKET or not key:
+        return None
+    try:
+        return s3.head_object(Bucket=BUCKET, Key=key)["ContentLength"]
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] in ("404", "NoSuchKey", "NotFound"):
+            return None
+        raise
+
+
 def row_params(row, suffix):
     hints = {"measured_at": "TIMESTAMP"}
     values = dict(row, measured_at=db.to_db_timestamp(row["measured_at"]))
@@ -166,6 +179,10 @@ def handler(event, context):
     raw_failed = {m for m, r in raw_results.items() if r == "failed"}
     failures.extend(raw_failed)
     parsed = [r for r in parsed if r["message_id"] not in raw_failed]
+
+    for row in parsed:
+        if row["sensor_type"] == "camera":
+            row["object_size"] = object_size(row["object_key"])
 
     by_sensor = defaultdict(list)
     for row in parsed:

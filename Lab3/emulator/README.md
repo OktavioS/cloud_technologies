@@ -38,8 +38,27 @@
 | `REPORT_EVERY_SECONDS` | `5` | як часто писати статистику |
 | `ANOMALY_RATE` | `0.01` | частка аномальних значень |
 | `BASE_LAT`, `BASE_LON` | Київ | центр, навколо якого розкидані сенсори |
+| `CAMERA_COUNT` | `0` | скільки камер (бонус 7), 0–10 |
+| `CAMERA_INTERVAL_MIN_S`, `CAMERA_INTERVAL_MAX_S` | `10`, `30` | пауза між знімками камери, с |
+| `UPLOAD_URL` | `TARGET_URL` з `/uploads` замість `/readings` | де брати посилання для завантаження |
 
 Ключ не зберігається в коді й образі: його передають тільки через змінні середовища або файл `.env`, який не потрапляє в git.
+
+## Камера (бонус 7)
+
+Камера `cam-NNN` раз на 10–30 с генерує JPEG до 1 МБ (випадковий шум з підписом сенсора й часу), а потім:
+
+1. `POST /uploads` з `{"sensor_id": "cam-001", "content_type": "image/jpeg"}` → одноразове presigned-посилання на завантаження і `object_key`;
+2. завантажує файл **прямо в S3** за цим посиланням (multipart POST, без ключа API);
+3. `POST /readings` зі звичайним повідомленням: `sensor_type = "camera"`, `value` = розмір у байтах, `unit = "bytes"`, `object_key`.
+
+Знімок не йде ні через чергу, ні через БД. Деталі — `docs/BLOB.md`.
+
+Локально `local_receiver` імітує і `/uploads`, і S3:
+
+```powershell
+$env:CAMERA_COUNT="1"; $env:CAMERA_INTERVAL_MIN_S="3"; $env:CAMERA_INTERVAL_MAX_S="5"; docker compose up --build; Remove-Item Env:CAMERA_COUNT, Env:CAMERA_INTERVAL_MIN_S, Env:CAMERA_INTERVAL_MAX_S
+```
 
 ## Локальна перевірка (без хмари)
 

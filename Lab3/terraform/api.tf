@@ -165,6 +165,9 @@ resource "aws_api_gateway_deployment" "main" {
       aws_api_gateway_resource.history,
       aws_api_gateway_method.get_history,
       aws_api_gateway_integration.get_history,
+      aws_api_gateway_resource.uploads,
+      aws_api_gateway_method.post_uploads,
+      aws_api_gateway_integration.post_uploads,
     ]))
   }
 

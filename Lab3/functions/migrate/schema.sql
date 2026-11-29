@@ -17,3 +17,8 @@ CREATE TABLE IF NOT EXISTS readings (
     processed_at     TIMESTAMPTZ      NOT NULL DEFAULT now(),
     CONSTRAINT readings_sensor_time_uq UNIQUE (sensor_id, measured_at)
 );
+
+ALTER TABLE readings DROP CONSTRAINT IF EXISTS readings_status_check;
+
+ALTER TABLE readings ADD CONSTRAINT readings_status_check
+    CHECK (status IN ('ok', 'out_of_range', 'anomaly', 'bad_unit', 'missing_object'));

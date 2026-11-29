@@ -3,7 +3,7 @@ import uuid
 from collections import Counter
 from typing import Literal
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -30,6 +30,7 @@ class Reading(BaseModel):
     unit: str = Field(min_length=1, max_length=16)
     location: Location
     measured_at: str = Field(pattern=ISO_UTC)
+    object_key: str | None = Field(default=None, min_length=1, max_length=512)
 
 
 @app.exception_handler(RequestValidationError)
@@ -39,9 +40,13 @@ async def validation_error(request: Request, exc: RequestValidationError):
     return JSONResponse(status_code=400, content={"message": "Invalid request body", "errors": errors})
 
 
+objects = {}
+MAX_BYTES = 1024 * 1024
+
+
 @app.middleware("http")
 async def require_api_key(request: Request, call_next):
-    if request.url.path == "/readings" and request.headers.get("x-api-key") != API_KEY:
+    if request.url.path in ("/readings", "/uploads") and request.headers.get("x-api-key") != API_KEY:
         counts["forbidden"] += 1
         return JSONResponse(status_code=403, content={"message": "Forbidden"})
     return await call_next(request)
@@ -54,6 +59,32 @@ async def ingest(reading: Reading):
     if counts["accepted"] % LOG_EVERY == 0:
         print(f"accepted={counts['accepted']} last={reading.model_dump_json()}", flush=True)
     return {"message_id": str(uuid.uuid4())}
+
+
+class UploadRequest(BaseModel):
+    sensor_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    content_type: Literal["image/jpeg"] = "image/jpeg"
+
+
+@app.post("/uploads", status_code=201)
+async def issue_upload(body: UploadRequest, request: Request):
+    key = f"camera/{body.sensor_id}/{uuid.uuid4().hex[:12]}.jpg"
+    return {
+        "object_key": key,
+        "upload": {"url": str(request.base_url) + "fake-s3", "fields": {"key": key, "Content-Type": body.content_type}},
+        "expires_in": 300,
+        "max_bytes": MAX_BYTES,
+    }
+
+
+@app.post("/fake-s3", status_code=204)
+async def fake_s3(key: str = Form(...), file: UploadFile = Form(...)):
+    data = await file.read()
+    if len(data) > MAX_BYTES:
+        return JSONResponse(status_code=400, content={"message": "EntityTooLarge"})
+    objects[key] = len(data)
+    counts["snapshots"] += 1
+    print(f"stored {key} {len(data)} bytes", flush=True)
 
 
 @app.get("/stats")

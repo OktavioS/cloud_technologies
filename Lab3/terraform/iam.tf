@@ -106,6 +106,18 @@ data "aws_iam_policy_document" "processor" {
     actions   = ["dynamodb:PutItem"]
     resources = [aws_dynamodb_table.raw.arn]
   }
+
+  statement {
+    sid       = "CheckSnapshots"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.snapshots.arn}/camera/*"]
+  }
+
+  statement {
+    sid       = "SeeMissingSnapshots"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.snapshots.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "processor" {

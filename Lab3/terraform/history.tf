@@ -37,6 +37,12 @@ data "aws_iam_policy_document" "history" {
     actions   = ["dynamodb:Query"]
     resources = [aws_dynamodb_table.raw.arn]
   }
+
+  statement {
+    sid       = "SignImageUrls"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.snapshots.arn}/camera/*"]
+  }
 }
 
 resource "aws_iam_role_policy" "history" {
@@ -59,7 +65,9 @@ resource "aws_lambda_function" "history" {
   environment {
     variables = merge(local.db_env, {
       DB_RESUME_RETRIES = "9"
-      RAW_TABLE         = aws_dynamodb_table.raw.name
+      RAW_TABLE             = aws_dynamodb_table.raw.name
+      BUCKET                = aws_s3_bucket.snapshots.bucket
+      IMAGE_URL_TTL_SECONDS = tostring(var.image_url_ttl_seconds)
     })
   }
 

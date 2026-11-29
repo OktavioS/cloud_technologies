@@ -20,6 +20,9 @@ services:
       SENSORS_PER_TYPE: ${SENSORS_PER_TYPE:-1}
       DURATION_SECONDS: ${DURATION_SECONDS:-60}
       ANOMALY_RATE: ${ANOMALY_RATE:-0.01}
+      CAMERA_COUNT: ${CAMERA_COUNT:-0}
+      CAMERA_INTERVAL_MIN_S: ${CAMERA_INTERVAL_MIN_S:-10}
+      CAMERA_INTERVAL_MAX_S: ${CAMERA_INTERVAL_MAX_S:-30}
     depends_on:
       receiver:
         condition: service_healthy

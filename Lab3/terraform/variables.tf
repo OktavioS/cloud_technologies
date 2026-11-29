@@ -128,3 +128,27 @@ variable "raw_ttl_days" {
   type        = number
   default     = 30
 }
+
+variable "snapshot_retention_days" {
+  description = "Days camera snapshots are kept in S3"
+  type        = number
+  default     = 7
+}
+
+variable "upload_url_ttl_seconds" {
+  description = "Lifetime of a presigned upload URL"
+  type        = number
+  default     = 300
+}
+
+variable "image_url_ttl_seconds" {
+  description = "Lifetime of presigned image URLs returned by the history request"
+  type        = number
+  default     = 900
+}
+
+variable "max_snapshot_bytes" {
+  description = "Maximum snapshot size accepted by the presigned upload policy"
+  type        = number
+  default     = 1048576
+}

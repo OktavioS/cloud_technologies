@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import boto3
+from botocore.config import Config
 from boto3.dynamodb.conditions import Key
 
 import db
@@ -16,6 +17,15 @@ DEFAULT_WINDOW = timedelta(hours=24)
 SOURCES = ("sql", "nosql")
 RAW_TABLE = os.getenv("RAW_TABLE", "")
 raw_table = boto3.resource("dynamodb").Table(RAW_TABLE) if RAW_TABLE else None
+BUCKET = os.getenv("BUCKET", "")
+IMAGE_URL_TTL_SECONDS = int(os.getenv("IMAGE_URL_TTL_SECONDS", "900"))
+REGION = os.environ.get("AWS_REGION", "eu-north-1")
+s3 = boto3.client(
+    "s3",
+    region_name=REGION,
+    endpoint_url=f"https://s3.{REGION}.amazonaws.com",
+    config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
+)
 
 HISTORY_SQL = """
 SELECT
@@ -148,6 +158,18 @@ def from_nosql(sensor_id, from_ts, to_ts, limit):
     ]
 
 
+def add_image_urls(items):
+    for entry in items:
+        if entry.get("object_key") and BUCKET:
+            entry["image_url"] = s3.generate_presigned_url(
+                "get_object",
+                Params={"Bucket": BUCKET, "Key": entry["object_key"]},
+                ExpiresIn=IMAGE_URL_TTL_SECONDS,
+            )
+            entry["image_url_expires_in"] = IMAGE_URL_TTL_SECONDS
+    return items
+
+
 def handler(event, context):
     try:
         sensor_id, from_ts, to_ts, limit, source = parse_query(event)
@@ -155,6 +177,6 @@ def handler(event, context):
         return response(400, {"message": str(exc)})
 
     reader = from_nosql if source == "nosql" else from_sql
-    result = reader(sensor_id, from_ts, to_ts, limit)
+    result = add_image_urls(reader(sensor_id, from_ts, to_ts, limit))
     print(f"history source={source} sensor={sensor_id} from={from_ts.isoformat()} to={to_ts.isoformat()} limit={limit} rows={len(result)}", flush=True)
     return response(200, result)

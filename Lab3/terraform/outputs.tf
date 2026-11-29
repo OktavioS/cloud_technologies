@@ -49,3 +49,12 @@ output "api_base_url" {
 output "raw_table" {
   value = aws_dynamodb_table.raw.name
 }
+
+output "upload_url" {
+  description = "Endpoint that issues presigned snapshot upload URLs"
+  value       = "${aws_api_gateway_stage.main.invoke_url}/uploads"
+}
+
+output "snapshots_bucket" {
+  value = aws_s3_bucket.snapshots.bucket
+}
