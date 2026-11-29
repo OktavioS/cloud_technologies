@@ -96,6 +96,8 @@ resource "aws_lambda_function" "processor" {
     variables = merge(local.db_env, {
       LOG_EACH            = "true"
       RETRY_DELAY_SECONDS = tostring(var.retry_delay_seconds)
+      RAW_TABLE           = aws_dynamodb_table.raw.name
+      RAW_TTL_DAYS        = tostring(var.raw_ttl_days)
     })
   }
 

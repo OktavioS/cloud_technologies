@@ -122,3 +122,9 @@ variable "alert_email" {
   type        = string
   default     = ""
 }
+
+variable "raw_ttl_days" {
+  description = "Days a raw reading stays in DynamoDB before TTL deletes it"
+  type        = number
+  default     = 30
+}

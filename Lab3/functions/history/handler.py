@@ -1,6 +1,11 @@
 import json
+import os
 import re
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+import boto3
+from boto3.dynamodb.conditions import Key
 
 import db
 
@@ -8,6 +13,9 @@ SENSOR_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 1000
 DEFAULT_WINDOW = timedelta(hours=24)
+SOURCES = ("sql", "nosql")
+RAW_TABLE = os.getenv("RAW_TABLE", "")
+raw_table = boto3.resource("dynamodb").Table(RAW_TABLE) if RAW_TABLE else None
 
 HISTORY_SQL = """
 SELECT
@@ -62,7 +70,13 @@ def parse_query(event):
         raise BadRequest("'limit' must be an integer")
     if not 1 <= limit <= MAX_LIMIT:
         raise BadRequest(f"'limit' must be between 1 and {MAX_LIMIT}")
-    return sensor_id, from_ts, to_ts, limit
+
+    source = query.get("source", "sql")
+    if source not in SOURCES:
+        raise BadRequest(f"'source' must be one of {', '.join(SOURCES)}")
+    if source == "nosql" and raw_table is None:
+        raise BadRequest("NoSQL store is not configured")
+    return sensor_id, from_ts, to_ts, limit, source
 
 
 def db_time(value):
@@ -85,17 +99,62 @@ def item(row):
     }
 
 
-def handler(event, context):
-    try:
-        sensor_id, from_ts, to_ts, limit = parse_query(event)
-    except BadRequest as exc:
-        return response(400, {"message": str(exc)})
+def plain(value):
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, dict):
+        return {k: plain(v) for k, v in value.items()}
+    return value
 
+
+def sort_key(value):
+    return value.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def from_sql(sensor_id, from_ts, to_ts, limit):
     rows = db.rows(db.execute(HISTORY_SQL, [
         db.param("sensor_id", sensor_id),
         db.param("from_ts", db_time(from_ts), "TIMESTAMP"),
         db.param("to_ts", db_time(to_ts), "TIMESTAMP"),
         db.param("limit", limit),
     ]))
-    print(f"history sensor={sensor_id} from={from_ts.isoformat()} to={to_ts.isoformat()} limit={limit} rows={len(rows)}", flush=True)
-    return response(200, [item(r) for r in rows])
+    return [item(r) for r in rows]
+
+
+def from_nosql(sensor_id, from_ts, to_ts, limit):
+    condition = Key("sensor_id").eq(sensor_id) & Key("measured_at").between(sort_key(from_ts), sort_key(to_ts))
+    items, start = [], None
+    while len(items) < limit:
+        kwargs = {"KeyConditionExpression": condition, "ScanIndexForward": False, "Limit": limit - len(items)}
+        if start:
+            kwargs["ExclusiveStartKey"] = start
+        page = raw_table.query(**kwargs)
+        items.extend(page["Items"])
+        start = page.get("LastEvaluatedKey")
+        if not start:
+            break
+    return [
+        {
+            "measured_at": i["measured_at_original"],
+            "sensor_type": i["sensor_type"],
+            "value": plain(i["value"]),
+            "unit": i["unit"],
+            "location": plain(i["location"]),
+            "object_key": i.get("object_key"),
+            "message_id": i["message_id"],
+            "received_at": i["received_at"],
+        }
+        for i in items
+    ]
+
+
+def handler(event, context):
+    try:
+        sensor_id, from_ts, to_ts, limit, source = parse_query(event)
+    except BadRequest as exc:
+        return response(400, {"message": str(exc)})
+
+    reader = from_nosql if source == "nosql" else from_sql
+    result = reader(sensor_id, from_ts, to_ts, limit)
+    print(f"history source={source} sensor={sensor_id} from={from_ts.isoformat()} to={to_ts.isoformat()} limit={limit} rows={len(result)}", flush=True)
+    return response(200, result)

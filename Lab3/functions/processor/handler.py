@@ -1,10 +1,14 @@
 import json
 import os
 import re
+import time
 from collections import defaultdict
-from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from decimal import Decimal
 
 import boto3
+from botocore.exceptions import ClientError
 
 import db
 from rules import evaluate
@@ -13,7 +17,10 @@ SENSOR_TYPES = {"temperature", "humidity", "illumination", "camera"}
 ISO_UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$")
 LOG_EACH = os.getenv("LOG_EACH", "true") == "true"
 RETRY_DELAY_SECONDS = int(os.getenv("RETRY_DELAY_SECONDS", "0"))
+RAW_TABLE = os.getenv("RAW_TABLE", "")
+RAW_TTL_SECONDS = int(os.getenv("RAW_TTL_DAYS", "30")) * 86400
 sqs = boto3.client("sqs")
+raw_table = boto3.resource("dynamodb").Table(RAW_TABLE) if RAW_TABLE else None
 COLUMNS = (
     "sensor_id", "sensor_type", "value", "unit", "lat", "lon", "measured_at", "status",
     "normalized_value", "normalized_unit", "delta", "note", "object_key", "message_id",
@@ -45,7 +52,7 @@ def parse(record):
     if not isinstance(measured_at, str) or not ISO_UTC.match(measured_at):
         raise ValueError("measured_at must be ISO 8601 UTC")
     try:
-        datetime.fromisoformat(measured_at.replace("Z", "+00:00"))
+        moment = datetime.fromisoformat(measured_at.replace("Z", "+00:00"))
     except ValueError:
         raise ValueError(f"measured_at {measured_at!r} is not a real date/time")
     return {
@@ -58,6 +65,8 @@ def parse(record):
         "measured_at": measured_at,
         "object_key": body.get("object_key"),
         "message_id": record["messageId"],
+        "sort_key": moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+        "raw": record["body"],
     }
 
 
@@ -67,6 +76,39 @@ def previous_value(sensor_id, measured_at):
         db.param("measured_at", db.to_db_timestamp(measured_at), "TIMESTAMP"),
     ]))
     return found[0]["value"] if found else None
+
+
+def put_raw(row):
+    item = {
+        "sensor_id": row["sensor_id"],
+        "measured_at": row["sort_key"],
+        "measured_at_original": row["measured_at"],
+        "sensor_type": row["sensor_type"],
+        "value": Decimal(str(row["value"])),
+        "unit": row["unit"],
+        "location": {"lat": Decimal(str(row["lat"])), "lon": Decimal(str(row["lon"]))},
+        "message_id": row["message_id"],
+        "received_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "expires_at": int(time.time()) + RAW_TTL_SECONDS,
+        "raw": row["raw"],
+    }
+    if row["object_key"]:
+        item["object_key"] = row["object_key"]
+    try:
+        raw_table.put_item(Item=item, ConditionExpression="attribute_not_exists(sensor_id)")
+        return "new"
+    except ClientError as exc:
+        if exc.response["Error"]["Code"] == "ConditionalCheckFailedException":
+            return "duplicate"
+        print(f"FAIL raw message={row['message_id']} reason={exc}", flush=True)
+        return "failed"
+
+
+def store_raw(rows):
+    if raw_table is None or not rows:
+        return {}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        return dict(zip((r["message_id"] for r in rows), pool.map(put_raw, rows)))
 
 
 def row_params(row, suffix):
@@ -120,6 +162,11 @@ def handler(event, context):
             print(f"REJECT message={record['messageId']} attempt={attempt} reason={type(exc).__name__}: {exc}", flush=True)
             failures.append(record["messageId"])
 
+    raw_results = store_raw(parsed)
+    raw_failed = {m for m, r in raw_results.items() if r == "failed"}
+    failures.extend(raw_failed)
+    parsed = [r for r in parsed if r["message_id"] not in raw_failed]
+
     by_sensor = defaultdict(list)
     for row in parsed:
         by_sensor[row["sensor_id"]].append(row)
@@ -168,7 +215,8 @@ def handler(event, context):
         statuses[row["status"]] += 1
     print(
         f"BATCH received={len(records)} inserted={len(inserted)} duplicates={duplicates} "
-        f"failed={len(failures)} statuses={dict(statuses)}",
+        f"failed={len(failures)} statuses={dict(statuses)} "
+        f"raw_new={sum(r == 'new' for r in raw_results.values())} raw_duplicates={sum(r == 'duplicate' for r in raw_results.values())}",
         flush=True,
     )
     retry_soon(records, failed)

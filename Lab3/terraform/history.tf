@@ -31,6 +31,12 @@ data "aws_iam_policy_document" "history" {
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = ["${aws_cloudwatch_log_group.history.arn}:*"]
   }
+
+  statement {
+    sid       = "ReadRaw"
+    actions   = ["dynamodb:Query"]
+    resources = [aws_dynamodb_table.raw.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "history" {
@@ -51,7 +57,10 @@ resource "aws_lambda_function" "history" {
   memory_size      = 256
 
   environment {
-    variables = merge(local.db_env, { DB_RESUME_RETRIES = "9" })
+    variables = merge(local.db_env, {
+      DB_RESUME_RETRIES = "9"
+      RAW_TABLE         = aws_dynamodb_table.raw.name
+    })
   }
 
   depends_on = [aws_cloudwatch_log_group.history, aws_iam_role_policy.history]
@@ -94,6 +103,7 @@ resource "aws_api_gateway_method" "get_history" {
     "method.request.path.sensor_id"    = true
     "method.request.querystring.from"  = false
     "method.request.querystring.to"    = false
+    "method.request.querystring.source" = false
     "method.request.querystring.limit" = false
   }
 }

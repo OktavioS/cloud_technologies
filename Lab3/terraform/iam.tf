@@ -100,6 +100,12 @@ data "aws_iam_policy_document" "processor" {
     ]
     resources = [aws_sqs_queue.readings.arn]
   }
+
+  statement {
+    sid       = "WriteRaw"
+    actions   = ["dynamodb:PutItem"]
+    resources = [aws_dynamodb_table.raw.arn]
+  }
 }
 
 resource "aws_iam_role_policy" "processor" {
