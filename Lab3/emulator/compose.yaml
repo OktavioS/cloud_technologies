@@ -1,0 +1,25 @@
+services:
+  receiver:
+    build: ./local_receiver
+    ports:
+      - "8080:8080"
+    environment:
+      API_KEY: ${LOCAL_API_KEY:-local-only-key}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/stats')"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  emulator:
+    build: .
+    environment:
+      TARGET_URL: http://receiver:8080/readings
+      API_KEY: ${LOCAL_API_KEY:-local-only-key}
+      INTERVAL_MS: ${INTERVAL_MS:-100}
+      SENSORS_PER_TYPE: ${SENSORS_PER_TYPE:-1}
+      DURATION_SECONDS: ${DURATION_SECONDS:-60}
+      ANOMALY_RATE: ${ANOMALY_RATE:-0.01}
+    depends_on:
+      receiver:
+        condition: service_healthy

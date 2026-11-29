@@ -1,0 +1,8 @@
+{
+  "sensor_id": "temp-001",
+  "sensor_type": "temperature",
+  "value": 21.37,
+  "unit": "°C",
+  "location": {"lat": 50.4632, "lon": 30.5011},
+  "measured_at": "2026-11-29T11:19:16.323Z"
+}

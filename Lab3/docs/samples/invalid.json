@@ -1,0 +1,7 @@
+{
+  "sensor_id": "temp-001",
+  "sensor_type": "wind",
+  "value": "hot",
+  "unit": "°C",
+  "location": {"lat": 200, "lon": 30.5011}
+}
