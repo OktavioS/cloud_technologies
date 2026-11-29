@@ -50,3 +50,63 @@ variable "processor_timeout_seconds" {
   type        = number
   default     = 30
 }
+
+variable "vpc_cidr" {
+  description = "CIDR of the private network that holds the database"
+  type        = string
+  default     = "10.30.0.0/16"
+}
+
+variable "db_name" {
+  description = "Database name"
+  type        = string
+  default     = "telemetry"
+}
+
+variable "db_engine_major" {
+  description = "Aurora PostgreSQL major version; the latest minor version is used"
+  type        = string
+  default     = "16"
+}
+
+variable "db_min_acu" {
+  description = "Minimum Aurora Serverless v2 capacity; 0 lets the database pause when idle"
+  type        = number
+  default     = 0
+}
+
+variable "db_max_acu" {
+  description = "Maximum Aurora Serverless v2 capacity"
+  type        = number
+  default     = 2
+}
+
+variable "db_auto_pause_seconds" {
+  description = "Idle seconds before the database pauses (only when db_min_acu = 0)"
+  type        = number
+  default     = 900
+}
+
+variable "processor_batch_size" {
+  description = "Messages per processing invocation"
+  type        = number
+  default     = 25
+}
+
+variable "processor_batch_window_seconds" {
+  description = "Seconds to collect a batch before invoking the processor"
+  type        = number
+  default     = 1
+}
+
+variable "processor_max_concurrency" {
+  description = "Maximum concurrent processor invocations driven by the queue"
+  type        = number
+  default     = 5
+}
+
+variable "log_retention_days" {
+  description = "Retention of function logs"
+  type        = number
+  default     = 7
+}

@@ -162,6 +162,9 @@ resource "aws_api_gateway_deployment" "main" {
       aws_api_gateway_model.reading,
       aws_api_gateway_gateway_response.bad_request_body,
       aws_api_gateway_gateway_response.forbidden,
+      aws_api_gateway_resource.history,
+      aws_api_gateway_method.get_history,
+      aws_api_gateway_integration.get_history,
     ]))
   }
 
