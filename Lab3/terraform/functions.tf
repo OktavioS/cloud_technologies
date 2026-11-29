@@ -93,7 +93,10 @@ resource "aws_lambda_function" "processor" {
   memory_size      = 256
 
   environment {
-    variables = merge(local.db_env, { LOG_EACH = "true" })
+    variables = merge(local.db_env, {
+      LOG_EACH            = "true"
+      RETRY_DELAY_SECONDS = tostring(var.retry_delay_seconds)
+    })
   }
 
   depends_on = [aws_cloudwatch_log_group.processor, aws_iam_role_policy.processor]

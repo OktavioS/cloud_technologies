@@ -2,6 +2,9 @@ import json
 import os
 import re
 from collections import defaultdict
+from datetime import datetime
+
+import boto3
 
 import db
 from rules import evaluate
@@ -9,6 +12,8 @@ from rules import evaluate
 SENSOR_TYPES = {"temperature", "humidity", "illumination", "camera"}
 ISO_UTC = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$")
 LOG_EACH = os.getenv("LOG_EACH", "true") == "true"
+RETRY_DELAY_SECONDS = int(os.getenv("RETRY_DELAY_SECONDS", "0"))
+sqs = boto3.client("sqs")
 COLUMNS = (
     "sensor_id", "sensor_type", "value", "unit", "lat", "lon", "measured_at", "status",
     "normalized_value", "normalized_unit", "delta", "note", "object_key", "message_id",
@@ -39,6 +44,10 @@ def parse(record):
         raise ValueError("value must be a number")
     if not isinstance(measured_at, str) or not ISO_UTC.match(measured_at):
         raise ValueError("measured_at must be ISO 8601 UTC")
+    try:
+        datetime.fromisoformat(measured_at.replace("Z", "+00:00"))
+    except ValueError:
+        raise ValueError(f"measured_at {measured_at!r} is not a real date/time")
     return {
         "sensor_id": sensor_id,
         "sensor_type": sensor_type,
@@ -76,6 +85,27 @@ def insert(rows):
         "ON CONFLICT (sensor_id, measured_at) DO NOTHING RETURNING message_id"
     )
     return {r["message_id"] for r in db.rows(db.execute(sql, params))}
+
+
+def queue_url(arn):
+    _, _, _, region, account, name = arn.split(":")
+    return f"https://sqs.{region}.amazonaws.com/{account}/{name}"
+
+
+def retry_soon(records, failed_ids):
+    if not RETRY_DELAY_SECONDS:
+        return
+    for record in records:
+        if record["messageId"] not in failed_ids:
+            continue
+        try:
+            sqs.change_message_visibility(
+                QueueUrl=queue_url(record["eventSourceARN"]),
+                ReceiptHandle=record["receiptHandle"],
+                VisibilityTimeout=RETRY_DELAY_SECONDS,
+            )
+        except Exception as exc:
+            print(f"could not shorten visibility for {record['messageId']}: {exc}", flush=True)
 
 
 def handler(event, context):
@@ -141,4 +171,5 @@ def handler(event, context):
         f"failed={len(failures)} statuses={dict(statuses)}",
         flush=True,
     )
+    retry_soon(records, failed)
     return {"batchItemFailures": [{"itemIdentifier": m} for m in failures]}

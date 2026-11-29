@@ -110,3 +110,15 @@ variable "log_retention_days" {
   type        = number
   default     = 7
 }
+
+variable "retry_delay_seconds" {
+  description = "Seconds before a message the processor could not handle becomes visible again"
+  type        = number
+  default     = 5
+}
+
+variable "alert_email" {
+  description = "Email for DLQ alerts; empty means budget_email"
+  type        = string
+  default     = ""
+}
