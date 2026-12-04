@@ -4,3 +4,7 @@ cloud-cheatsheet.md
 # Налаштування редакторів коду (PyCharm/IntelliJ, VS Code)
 .idea/
 .vscode/
+
+# Звіти до лаб і службові файли — не для репозиторію
+Reports/
+Claude outputs/
